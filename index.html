@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Detección de Expresiones Faciales - Prueba de Usabilidad</title>
+    <!-- CDN de face-api.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js"></script>
+    <!-- CDN de Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f5f5f5;
+            margin: 0;
+            padding: 20px;
+        }
+        #videoContainer {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+            width: 100%;
+        }
+        video {
+            border: 2px solid #333;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 480px;
+            height: auto;
+        }
+        #controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            font-weight: bold;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .bars {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 20px;
+            width: 100%;
+            max-width: 300px;
+        }
+        .bar-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .bar-label {
+            width: 80px;
+            font-size: 14px;
+        }
+        .bar {
+            flex: 1;
+            height: 20px;
+            background-color: #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            background-color: #4CAF50;
+            width: 0%;
+            border-radius: 10px;
+        }
+        canvas {
+            background-color: #fff;
+            border: 2px solid #333;
+            border-radius: 10px;
+            margin-top: 20px;
+            max-width: 95%;
+        }
+        /* Pop-up de consentimiento */
+        #consentPopup {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+        #consentBox {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            max-width: 400px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        #consentBox p {
+            margin-bottom: 20px;
+        }
+        #consentBox button {
+            background-color: #2196F3;
+        }
+        #consentBox button:hover {
+            background-color: #1976D2;
+        }
+    </style>
+</head>
+<body>
+    <!-- Ventana de consentimiento -->
+    <div id="consentPopup">
+        <div id="consentBox">
+            <h2>Consentimiento informado</h2>
+            <p>Al usar esta herramienta, aceptas que tus expresiones faciales sean analizadas y registradas para fines educativos y de investigación.</p>
+            <button id="acceptConsent">Acepto</button>
+        </div>
+    </div>
+
+    <h1>Detección de Expresiones Faciales en Tiempo Real</h1>
+    <div id="videoContainer">
+        <video id="video" autoplay muted></video>
+        <div class="bars" id="emotionBars">
+            <div class="bar-container"><div class="bar-label">Felicidad</div><div class="bar"><div class="bar-fill" id="happyBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Tristeza</div><div class="bar"><div class="bar-fill" id="sadBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Sorpresa</div><div class="bar"><div class="bar-fill" id="surpriseBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Enojo</div><div class="bar"><div class="bar-fill" id="angryBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Disgusto</div><div class="bar"><div class="bar-fill" id="disgustBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Miedo</div><div class="bar"><div class="bar-fill" id="fearBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Neutral</div><div class="bar"><div class="bar-fill" id="neutralBar"></div></div></div>
+            <div class="bar-container"><div class="bar-label">Parpadeo</div><div class="bar"><div class="bar-fill" id="blinkBar"></div></div></div>
+        </div>
+    </div>
+    <div id="controls">
+        <button id="startBtn">Iniciar Detección</button>
+        <button id="stopBtn">Detener</button>
+        <button id="exportBtn">Exportar Datos</button>
+    </div>
+    <canvas id="historyChart" width="900" height="300"></canvas>
+
+    <script>
+        const video = document.getElementById('video');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const consentPopup = document.getElementById('consentPopup');
+        const acceptConsent = document.getElementById('acceptConsent');
+
+        const emotionBars = {
+            happy: document.getElementById('happyBar'),
+            sad: document.getElementById('sadBar'),
+            surprise: document.getElementById('surpriseBar'),
+            angry: document.getElementById('angryBar'),
+            disgust: document.getElementById('disgustBar'),
+            fear: document.getElementById('fearBar'),
+            neutral: document.getElementById('neutralBar'),
+            blink: document.getElementById('blinkBar')
+        };
+
+        let detectionInterval;
+        let emotionHistory = [];
+
+        // Inicializar gráfico
+        const ctx = document.getElementById('historyChart').getContext('2d');
+        const historyChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    {label: 'Felicidad', data: [], borderColor: 'green', fill: false},
+                    {label: 'Tristeza', data: [], borderColor: 'blue', fill: false},
+                    {label: 'Sorpresa', data: [], borderColor: 'orange', fill: false},
+                    {label: 'Enojo', data: [], borderColor: 'red', fill: false},
+                    {label: 'Disgusto', data: [], borderColor: 'brown', fill: false},
+                    {label: 'Miedo', data: [], borderColor: 'purple', fill: false},
+                    {label: 'Neutral', data: [], borderColor: 'gray', fill: false},
+                    {label: 'Parpadeo', data: [], borderColor: 'black', fill: false}
+                ]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {beginAtZero: true, max: 1}
+                }
+            }
+        });
+
+        // Función para iniciar la cámara
+        async function startCamera() {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+            return new Promise(resolve => {
+                video.onloadedmetadata = () => { resolve(video); };
+            });
+        }
+
+        // Función para cargar modelos
+        async function loadModels() {
+            const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+            await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+            await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+            await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
+        }
+
+        // Función para actualizar barras y gráficos
+        function updateUI(expressions, blink) {
+            for (const key in emotionBars) {
+                if (key === 'blink') {
+                    emotionBars[key].style.width = `${blink * 100}%`;
+                } else {
+                    emotionBars[key].style.width = `${expressions[key] * 100}%`;
+                }
+            }
+            const now = new Date().toLocaleTimeString();
+            historyChart.data.labels.push(now);
+            for (const key in expressions) {
+                const dataset = historyChart.data.datasets.find(d => d.label.toLowerCase() === key);
+                if (dataset) dataset.data.push(expressions[key]);
+            }
+            historyChart.data.datasets.find(d => d.label === 'Parpadeo').data.push(blink);
+            historyChart.update();
+        }
+
+        // Función para detectar expresiones
+        async function detectExpressions() {
+            const detections = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks(true).withFaceExpressions();
+            let blink = 0;
+            if (detections && detections.expressions) {
+                const leftEye = detections.landmarks.getLeftEye();
+                const rightEye = detections.landmarks.getRightEye();
+                const leftEAR = eyeAspectRatio(leftEye);
+                const rightEAR = eyeAspectRatio(rightEye);
+                blink = (leftEAR + rightEAR) / 2 < 0.2 ? 1 : 0;
+
+                updateUI(detections.expressions, blink);
+
+                // Guardar historial
+                emotionHistory.push({...detections.expressions, blink, time: new Date().toISOString()});
+            }
+        }
+
+        // Cálculo simple de relación de aspecto del ojo para detectar parpadeos
+        function eyeAspectRatio(eye) {
+            const A = distance(eye[1], eye[5]);
+            const B = distance(eye[2], eye[4]);
+            const C = distance(eye[0], eye[3]);
+            return (A + B) / (2.0 * C);
+        }
+
+        function distance(p1, p2) {
+            return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        }
+
+        // Iniciar detección
+        startBtn.addEventListener('click', async () => {
+            await loadModels();
+            await startCamera();
+            detectionInterval = setInterval(detectExpressions, 200);
+        });
+
+        // Detener detección
+        stopBtn.addEventListener('click', () => {
+            clearInterval(detectionInterval);
+        });
+
+        // Exportar datos
+        exportBtn.addEventListener('click', () => {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(emotionHistory));
+            const dlAnchor = document.createElement('a');
+            dlAnchor.setAttribute("href", dataStr);
+            dlAnchor.setAttribute("download", "emotion_data.json");
+            dlAnchor.click();
+        });
+
+        // Aceptar consentimiento
+        acceptConsent.addEventListener('click', () => {
+            consentPopup.style.display = 'none';
+        });
+    </script>
+</body>
+</html>
